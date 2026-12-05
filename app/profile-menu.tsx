@@ -14,8 +14,37 @@ function subscribeTheme(onChange: () => void) {
   return () => observer.disconnect();
 }
 
-const item =
-  "block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-chalk focus-visible:bg-chalk focus-visible:outline-none disabled:opacity-50";
+const base =
+  "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm focus-visible:outline-none disabled:opacity-50";
+const item = `${base} hover:bg-chalk focus-visible:bg-chalk`;
+const danger = `${base} text-danger hover:bg-danger/10 focus-visible:bg-danger/10`;
+
+const ICONS = {
+  feed: "M4 6h16M4 12h16M4 18h10",
+  stats: "M5 20V10m7 10V4m7 16v-7",
+  download: "M12 4v11m0 0l-4-4m4 4l4-4M5 20h14",
+  moon: "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z",
+  sun: "M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10l1.4 1.4M5.6 18.4l1.4-1.4m10-10l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+  logout: "M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M15 8l4 4-4 4M19 12H9",
+};
+
+function Icon({ d }: { d: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={d} />
+    </svg>
+  );
+}
 
 // quote every cell; neutralise spreadsheet formulas
 const cell = (v: unknown) => {
@@ -128,35 +157,35 @@ export default function ProfileMenu({ current }: { current: "feed" | "stats" }) 
         onClick={(e) =>
           setOpen((o) => (e.detail > 0 && pointer.current === "mouse" ? true : !o))
         }
-        className="grid h-9 w-9 place-items-center rounded-full bg-you text-sm font-medium text-chalk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-you"
+        className="grid h-9 w-9 place-items-center rounded-full bg-you text-sm font-semibold text-chalk shadow-sm transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-you"
       >
         {email[0]?.toUpperCase() ?? ""}
       </button>
 
       {open && (
-        <div role="menu" className="absolute right-0 top-full z-20 w-60 pt-2">
+        <div role="menu" className="rise absolute right-0 top-full z-20 w-64 pt-2">
           <div className="card p-1.5 shadow-lg">
             <p className="truncate px-3 py-2 text-xs text-graphite">{email}</p>
             <div className="my-1 h-px bg-rule" />
             {current !== "feed" && (
               <Link href="/" role="menuitem" className={item}>
-                Feed
+                <Icon d={ICONS.feed} /> Feed
               </Link>
             )}
             {current !== "stats" && (
               <Link href="/stats" role="menuitem" className={item}>
-                Stats
+                <Icon d={ICONS.stats} /> Stats
               </Link>
             )}
             <button role="menuitem" onClick={exportCsv} disabled={exporting} className={item}>
-              {exporting ? "Exporting…" : "Export my logs (CSV)"}
+              <Icon d={ICONS.download} /> {exporting ? "Exporting…" : "Export my logs (CSV)"}
             </button>
             <div className="my-1 h-px bg-rule" />
             <button role="menuitem" onClick={toggleTheme} className={item}>
-              {dark ? "Light mode" : "Dark mode"}
+              <Icon d={dark ? ICONS.sun : ICONS.moon} /> {dark ? "Light mode" : "Dark mode"}
             </button>
-            <button role="menuitem" onClick={logout} className={item}>
-              Log out
+            <button role="menuitem" onClick={logout} className={danger}>
+              <Icon d={ICONS.logout} /> Log out
             </button>
           </div>
         </div>

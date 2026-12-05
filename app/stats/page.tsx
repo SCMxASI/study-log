@@ -60,7 +60,7 @@ function DayStrip({
   days: string[];
   rows: { name: string; color: string; studied: Set<string> }[];
 }) {
-  const cols = { gridTemplateColumns: "repeat(14, minmax(0, 1fr))" };
+  const cols = { gridTemplateColumns: "repeat(7, minmax(0, 2.75rem))" };
   const label = (d: string, o: Intl.DateTimeFormatOptions) =>
     new Date(d + "T00:00:00").toLocaleDateString("en-IN", o);
   return (
@@ -70,10 +70,10 @@ function DayStrip({
           <p className="mb-2 text-sm">
             {r.name}
             <span className="ml-2 text-graphite">
-              {days.filter((d) => r.studied.has(d)).length} of 14 days
+              {days.filter((d) => r.studied.has(d)).length} of 7 days
             </span>
           </p>
-          <div className="grid gap-1.5" style={cols}>
+          <div className="grid justify-between gap-1.5" style={cols}>
             {days.map((d) => (
               <i
                 key={d}
@@ -87,9 +87,9 @@ function DayStrip({
           </div>
         </div>
       ))}
-      <div className="grid gap-1.5" style={cols}>
+      <div className="grid justify-between gap-1.5" style={cols}>
         {days.map((d) => (
-          <span key={d} className="text-center text-xs text-graphite">
+          <span key={d} className="text-center text-sm font-medium text-graphite">
             {label(d, { weekday: "narrow" })}
           </span>
         ))}
@@ -145,7 +145,7 @@ function Dashboard({
   const subjMax = Math.max(1, ...subjects.map((s) => s.v[0] + s.v[1]));
 
   // last 14 days
-  const days14 = Array.from({ length: 14 }, (_, i) => addDays(t, i - 13));
+  const days14 = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6));
   const myDates = new Set(mine.map((r) => r.studied_on));
   const theirDates = new Set(theirs.map((r) => r.studied_on));
 
@@ -288,7 +288,7 @@ function Dashboard({
       </section>
 
       <section className="card p-5">
-        <h2 className="mb-1 font-medium">Last 14 days</h2>
+                <h2 className="mb-1 font-medium">Last 14 days</h2>
         <p className="mb-5 text-sm text-graphite">
           A filled dot means that day had a study session.
         </p>

@@ -10,7 +10,7 @@ export function makeIcon(size: number) {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "#0f8a78",
+          background: "#f8f2e4",
           color: "#f2f5f3",
           fontSize: size * 0.56,
           fontWeight: 700,

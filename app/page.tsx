@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import ProfileMenu from "./profile-menu";
 import Presence from "./presence";
-import Timer from "./timer";
+import { TimerButton, TimerPanel, finishTimer } from "./timer";
 
 type Log = {
   id: string;
@@ -28,9 +28,16 @@ type Draft = {
 
 const BAR_MAX = 180; // a full bar = 3 hours
 const PAGE = 5; // days per "show more"
+const QUICK = [15, 30, 45, 60, 90, 120];
 
 const today = () => new Date().toLocaleDateString("en-CA");
 const norm = (s: string) => s.trim().toLowerCase();
+
+function addDays(s: string, n: number) {
+  const d = new Date(s + "T00:00:00");
+  d.setDate(d.getDate() + n);
+  return d.toLocaleDateString("en-CA");
+}
 
 const fmt = (m: number) => {
   const h = Math.floor(m / 60);
@@ -40,10 +47,9 @@ const fmt = (m: number) => {
 };
 
 function dayLabel(d: string) {
-  if (d === today()) return "Today";
-  const y = new Date();
-  y.setDate(y.getDate() - 1);
-  if (d === y.toLocaleDateString("en-CA")) return "Yesterday";
+  const t = today();
+  if (d === t) return "Today";
+  if (d === addDays(t, -1)) return "Yesterday";
   return new Date(d + "T00:00:00").toLocaleDateString("en-IN", {
     weekday: "short",
     day: "numeric",
@@ -55,6 +61,58 @@ function weekStart() {
   const d = new Date();
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // Monday
   return d.toLocaleDateString("en-CA");
+}
+
+function DurationInput({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const total = parseInt(value, 10) || 0;
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  const set = (nh: number, nm: number) => {
+    const t = Math.min(1440, Math.max(0, nh * 60 + nm));
+    onChange(t ? String(t) : "");
+  };
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <div className="relative">
+        <input
+          type="number"
+          min={0}
+          max={24}
+          inputMode="numeric"
+          aria-label="Hours"
+          placeholder="0"
+          value={total ? h : ""}
+          onChange={(e) => set(Math.max(0, parseInt(e.target.value, 10) || 0), m)}
+          className="field pr-9"
+        />
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-graphite">
+          hr
+        </span>
+      </div>
+      <div className="relative">
+        <input
+          type="number"
+          min={0}
+          max={59}
+          inputMode="numeric"
+          aria-label="Minutes"
+          placeholder="0"
+          value={total ? m : ""}
+          onChange={(e) => set(h, Math.max(0, parseInt(e.target.value, 10) || 0))}
+          className="field pr-10"
+        />
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-graphite">
+          min
+        </span>
+      </div>
+    </div>
+  );
 }
 
 function EditRow({
@@ -71,11 +129,19 @@ function EditRow({
   const [minutes, setMinutes] = useState(String(log.duration_min));
   const [date, setDate] = useState(log.studied_on);
   const [notes, setNotes] = useState(log.notes ?? "");
+  const [err, setErr] = useState("");
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const mins = parseInt(minutes, 10);
-    if (!subject.trim() || !title.trim() || !mins || mins < 1) return;
+    if (!subject.trim() || !title.trim() || !mins || mins < 1) {
+      setErr("Fill in subject, topic and time.");
+      return;
+    }
+    if (!date || date > today()) {
+      setErr("The date can't be in the future.");
+      return;
+    }
     onSave({
       subject: subject.trim(),
       title: title.trim(),
@@ -87,14 +153,15 @@ function EditRow({
 
   return (
     <form onSubmit={submit} className="col-span-2 space-y-2">
-      <div className="grid gap-2 sm:grid-cols-[10rem_1fr_6rem]">
-        <input aria-label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} className="field" />
-        <input aria-label="Topic" value={title} onChange={(e) => setTitle(e.target.value)} className="field" />
-        <input type="number" min={1} max={1440} aria-label="Minutes" value={minutes} onChange={(e) => setMinutes(e.target.value)} className="field" />
+      <div className="grid gap-2 sm:grid-cols-[10rem_1fr_11.5rem]">
+        <input aria-label="Subject" maxLength={40} value={subject} onChange={(e) => setSubject(e.target.value)} className="field" />
+        <input aria-label="Topic" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} className="field" />
+        <DurationInput value={minutes} onChange={setMinutes} />
       </div>
       <input
         type="date"
         aria-label="Date"
+        max={today()}
         value={date}
         onChange={(e) => setDate(e.target.value)}
         className="field h-9 w-auto"
@@ -107,8 +174,9 @@ function EditRow({
         onChange={(e) => setNotes(e.target.value)}
         className="field"
       />
+      {err && <p className="text-sm text-danger">{err}</p>}
       <div className="flex items-center gap-2 text-sm">
-        <button type="submit" className="btn h-9">
+        <button type="submit" className="btn btn-accent h-9">
           Save changes
         </button>
         <button type="button" onClick={onCancel} className="ghost">
@@ -131,7 +199,7 @@ export default function Home() {
   const [showNotes, setShowNotes] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [merged, setMerged] = useState("");
+  const [notice, setNotice] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [who, setWho] = useState<"all" | "me" | "friend">("all");
@@ -180,12 +248,28 @@ export default function Home() {
     if (!me) return;
     const mins = parseInt(minutes, 10);
     if (!subject.trim() || !title.trim() || !mins || mins < 1) {
-      setError("Fill in subject, topic and minutes.");
+      setError("Fill in subject, topic and time.");
       return;
     }
+    if (!date) {
+      setError("Pick a date.");
+      return;
+    }
+    if (date > today()) {
+      setError("You can't log a future date.");
+      return;
+    }
+    const dayTotal = logs
+      .filter((l) => l.user_id === me.id && l.studied_on === date)
+      .reduce((a, l) => a + l.duration_min, 0);
+    if (dayTotal + mins > 1440) {
+      setError("That would be more than 24 hours on one day.");
+      return;
+    }
+
     setSaving(true);
     setError("");
-    setMerged("");
+    setNotice("");
 
     // same person + day + subject + topic => add to the earlier entry
     const existing = logs.find(
@@ -225,7 +309,13 @@ export default function Home() {
       setError(err.message);
       return;
     }
-    if (existing) setMerged(`Added ${fmt(mins)} to your earlier entry. Total: ${fmt(total)}.`);
+    setNotice(
+      existing
+        ? `Added ${fmt(mins)} to your earlier entry. Total: ${fmt(total)}.`
+        : `Saved ${fmt(mins)} of ${subject.trim()}.`
+    );
+    setTimeout(() => setNotice(""), 5000);
+    finishTimer();
     setTitle("");
     setMinutes("");
     setNotes("");
@@ -234,6 +324,10 @@ export default function Home() {
   }
 
   async function saveEdit(id: string, v: Draft) {
+    if (v.studied_on > today()) {
+      setError("You can't use a future date.");
+      return;
+    }
     const { error: err } = await supabase.from("study_logs").update(v).eq("id", id);
     if (err) {
       setError(err.message);
@@ -290,6 +384,7 @@ export default function Home() {
   const weekMax = Math.max(myWeek, theirWeek, 1);
 
   const t = today();
+  const y = addDays(t, -1);
   const filtering = q.trim() !== "" || who !== "all" || subj !== "all";
   const current = days.filter(([d]) => d >= t);
   const past = days.filter(([d]) => d < t);
@@ -353,11 +448,11 @@ export default function Home() {
                     <div className="text-right">
                       <p className="font-medium tabular-nums">{fmt(l.duration_min)}</p>
                       {isMine && (
-                        <div className="-mr-2 mt-1 flex justify-end text-xs opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100">
+                        <div className="-mr-2 mt-1 flex justify-end text-xs opacity-0 focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100">
                           <button onClick={() => setEditingId(l.id)} className="ghost">
                             Edit
                           </button>
-                          <button onClick={() => remove(l.id)} className="ghost">
+                          <button onClick={() => remove(l.id)} className="ghost hover:text-danger">
                             Delete
                           </button>
                         </div>
@@ -380,194 +475,216 @@ export default function Home() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl px-5 pb-24">
-      <header className="sticky top-0 z-10 -mx-5 flex items-center justify-between bg-chalk/80 px-5 py-4 backdrop-blur">
-        <h1 className="text-lg font-semibold tracking-tight">Study Log</h1>
-        <div className="flex items-center gap-3">
-          <Presence name={friendName} />
-          <ProfileMenu current="feed" />
-        </div>
-      </header>
+    <>
+      <TimerPanel onStop={(m) => setMinutes(String(m))} />
 
-      <form onSubmit={add} className="card mt-2 p-4">
-                <div className="mb-3 flex items-center justify-between gap-3">
-          <p className="font-medium">Log a session</p>
-          <Timer onStop={(m) => setMinutes(String(m))} />
-        </div>
-        <div className="grid gap-2 sm:grid-cols-[10rem_1fr_6.5rem_auto]">
-          <input
-            list="subjects"
-            aria-label="Subject"
-            placeholder="Subject"
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            className="field"
-          />
-          <datalist id="subjects">
-            {mySubjects.map((s) => (
-              <option key={s} value={s} />
-            ))}
-          </datalist>
-          <input
-            aria-label="What did you study"
-            placeholder="What did you study?"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="field"
-          />
-          <input
-            type="number"
-            min={1}
-            max={1440}
-            aria-label="Minutes"
-            placeholder="Minutes"
-            value={minutes}
-            onChange={(e) => setMinutes(e.target.value)}
-            className="field"
-          />
-          <button type="submit" disabled={saving} className="btn">
-            {saving ? "Saving…" : "Add"}
-          </button>
-        </div>
+      <div className="mx-auto max-w-3xl px-5 pb-24">
+        <header className="sticky top-0 z-10 -mx-5 flex items-center justify-between bg-chalk/80 px-5 py-4 backdrop-blur">
+          <h1 className="text-lg font-semibold tracking-tight">Study Log</h1>
+          <div className="flex items-center gap-3">
+            <Presence name={friendName} />
+            <ProfileMenu current="feed" />
+          </div>
+        </header>
 
-        <div className="mt-3 flex items-center gap-3 text-sm">
-          <input
-            type="date"
-            aria-label="Date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="field h-9 w-auto"
-          />
-          <button type="button" onClick={() => setShowNotes((v) => !v)} className="ghost">
-            {showNotes ? "Remove notes" : "Add notes"}
-          </button>
-        </div>
+        <form id="log-form" onSubmit={add} className="card mt-2 scroll-mt-20 p-4">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <p className="font-medium">Log a session</p>
+            <TimerButton />
+          </div>
 
-        {showNotes && (
-          <textarea
-            aria-label="Notes"
-            placeholder="What stuck, what didn't, links…"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            rows={3}
-            className="field mt-3"
-          />
-        )}
-        {merged && <p className="mt-3 text-sm text-graphite">{merged}</p>}
-        {error && <p className="mt-3 text-sm text-red-700">{error}</p>}
-      </form>
-
-      <section className="card mt-6 p-5">
-        <h2 className="mb-4 font-medium">This week</h2>
-        <div className="space-y-3">
-          {[
-            { name: "You", v: myWeek, c: "bg-you" },
-            { name: friendName, v: theirWeek, c: "bg-friend" },
-          ].map((r, i) => (
-            <div key={i} className="grid grid-cols-[5rem_1fr_4.5rem] items-center gap-3 text-sm">
-              <span className="truncate text-graphite">{r.name}</span>
-              <div className="h-2.5 rounded-full bg-chalk">
-                <div
-                  className={`h-full rounded-full transition-[width] duration-500 ${r.c}`}
-                  style={{ width: `${(r.v / weekMax) * 100}%` }}
-                />
-              </div>
-              <span className="text-right font-medium tabular-nums">{fmt(r.v)}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <div className="mt-8 flex flex-wrap items-center gap-2">
-        <input
-          type="search"
-          aria-label="Search entries"
-          placeholder="Search entries"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          className="field field-solid w-56"
-        />
-        <select
-          aria-label="Subject filter"
-          value={subj}
-          onChange={(e) => setSubj(e.target.value)}
-          className="field field-solid w-auto"
-        >
-          <option value="all">All subjects</option>
-          {allSubjects.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
-        <div className="flex h-11 items-center rounded-full border border-rule bg-surface p-1 text-sm">
-          {(["all", "me", "friend"] as const).map((w) => (
-            <button
-              key={w}
-              onClick={() => setWho(w)}
-              className={`rounded-full px-3.5 py-1.5 ${
-                who === w ? "bg-ink text-chalk" : "text-graphite hover:text-ink"
-              }`}
-            >
-              {w === "all" ? "Everyone" : w === "me" ? "You" : friendName}
+          <div className="grid gap-2 sm:grid-cols-[10rem_1fr_11.5rem_auto]">
+            <input
+              list="subjects"
+              aria-label="Subject"
+              placeholder="Subject"
+              maxLength={40}
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              className="field"
+            />
+            <datalist id="subjects">
+              {mySubjects.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+            <input
+              aria-label="What did you study"
+              placeholder="What did you study?"
+              maxLength={120}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="field"
+            />
+            <DurationInput value={minutes} onChange={setMinutes} />
+            <button type="submit" disabled={saving} className="btn btn-accent">
+              {saving ? "Saving…" : "Add"}
             </button>
-          ))}
-        </div>
-      </div>
+          </div>
 
-      {logs.length === 0 && (
-        <p className="card mt-6 p-10 text-center text-graphite">
-          Nothing logged yet. Add your first session above.
-        </p>
-      )}
-
-      {filtering ? (
-        <>
-          {days.length === 0 && (
-            <p className="card mt-6 p-10 text-center text-graphite">
-              No entries match these filters.
-            </p>
-          )}
-          {days.map(([d, items]) => renderDay(d, items))}
-        </>
-      ) : (
-        <>
-          {logs.length > 0 && current.length === 0 && (
-            <p className="card mt-6 p-8 text-center text-graphite">Nothing logged today yet.</p>
-          )}
-          {current.map(([d, items]) => renderDay(d, items))}
-
-          {past.length > 0 && (
-            <section className="mt-8">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-sm text-graphite">Quick</span>
+            {QUICK.map((qm) => (
               <button
-                onClick={() => setShowHistory((v) => !v)}
-                aria-expanded={showHistory}
-                className="card flex w-full items-center justify-between px-5 py-4 text-left"
+                key={qm}
+                type="button"
+                aria-pressed={parseInt(minutes, 10) === qm}
+                onClick={() => setMinutes(String(qm))}
+                className="pill"
               >
-                <span className="font-medium">History</span>
-                <span className="text-sm text-graphite">
-                  {past.length} {past.length === 1 ? "day" : "days"}, {showHistory ? "hide" : "show"}
-                </span>
+                {fmt(qm)}
               </button>
+            ))}
+          </div>
 
-              {showHistory && (
-                <>
-                  {past.slice(0, historyCount).map(([d, items]) => renderDay(d, items))}
-                  {historyCount < past.length && (
-                    <button
-                      onClick={() => setHistoryCount((c) => c + PAGE)}
-                      className="mt-6 w-full rounded-xl border border-rule py-2.5 text-sm text-graphite hover:bg-surface hover:text-ink"
-                    >
-                      Show {Math.min(PAGE, past.length - historyCount)} more{" "}
-                      {past.length - historyCount === 1 ? "day" : "days"}
-                    </button>
-                  )}
-                </>
-              )}
-            </section>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-sm text-graphite">Date</span>
+            <button type="button" aria-pressed={date === t} onClick={() => setDate(t)} className="pill">
+              Today
+            </button>
+            <button type="button" aria-pressed={date === y} onClick={() => setDate(y)} className="pill">
+              Yesterday
+            </button>
+            <input
+              type="date"
+              aria-label="Date"
+              max={t}
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="field h-9 w-auto"
+            />
+            <button type="button" onClick={() => setShowNotes((v) => !v)} className="ghost ml-auto text-sm">
+              {showNotes ? "Remove notes" : "Add notes"}
+            </button>
+          </div>
+
+          {showNotes && (
+            <textarea
+              aria-label="Notes"
+              placeholder="What stuck, what didn't, links…"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              rows={3}
+              className="field mt-3"
+            />
           )}
-        </>
-      )}
-    </div>
+          {notice && <p className="mt-3 text-sm text-graphite">{notice}</p>}
+          {error && <p className="mt-3 text-sm text-danger">{error}</p>}
+        </form>
+
+        <section className="card mt-6 p-5">
+          <h2 className="mb-4 font-medium">This week</h2>
+          <div className="space-y-3">
+            {[
+              { name: "You", v: myWeek, c: "bg-you" },
+              { name: friendName, v: theirWeek, c: "bg-friend" },
+            ].map((r, i) => (
+              <div key={i} className="grid grid-cols-[5rem_1fr_4.5rem] items-center gap-3 text-sm">
+                <span className="truncate text-graphite">{r.name}</span>
+                <div className="h-2.5 rounded-full bg-chalk">
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-500 ${r.c}`}
+                    style={{ width: `${(r.v / weekMax) * 100}%` }}
+                  />
+                </div>
+                <span className="text-right font-medium tabular-nums">{fmt(r.v)}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <div className="mt-8 flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            aria-label="Search entries"
+            placeholder="Search entries"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            className="field field-solid w-56"
+          />
+          <select
+            aria-label="Subject filter"
+            value={subj}
+            onChange={(e) => setSubj(e.target.value)}
+            className="field field-solid w-auto"
+          >
+            <option value="all">All subjects</option>
+            {allSubjects.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          <div className="flex h-11 items-center rounded-full border border-rule bg-surface p-1 text-sm">
+            {(["all", "me", "friend"] as const).map((w) => (
+              <button
+                key={w}
+                onClick={() => setWho(w)}
+                className={`rounded-full px-3.5 py-1.5 ${
+                  who === w ? "bg-ink text-chalk" : "text-graphite hover:text-ink"
+                }`}
+              >
+                {w === "all" ? "Everyone" : w === "me" ? "You" : friendName}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {logs.length === 0 && (
+          <p className="card mt-6 p-10 text-center text-graphite">
+            Nothing logged yet. Add your first session above.
+          </p>
+        )}
+
+        {filtering ? (
+          <>
+            {days.length === 0 && (
+              <p className="card mt-6 p-10 text-center text-graphite">
+                No entries match these filters.
+              </p>
+            )}
+            {days.map(([d, items]) => renderDay(d, items))}
+          </>
+        ) : (
+          <>
+            {logs.length > 0 && current.length === 0 && (
+              <p className="card mt-6 p-8 text-center text-graphite">Nothing logged today yet.</p>
+            )}
+            {current.map(([d, items]) => renderDay(d, items))}
+
+            {past.length > 0 && (
+              <section className="mt-8">
+                <button
+                  onClick={() => setShowHistory((v) => !v)}
+                  aria-expanded={showHistory}
+                  className="card flex w-full items-center justify-between px-5 py-4 text-left"
+                >
+                  <span className="font-medium">History</span>
+                  <span className="text-sm text-graphite">
+                    {past.length} {past.length === 1 ? "day" : "days"},{" "}
+                    {showHistory ? "hide" : "show"}
+                  </span>
+                </button>
+
+                {showHistory && (
+                  <>
+                    {past.slice(0, historyCount).map(([d, items]) => renderDay(d, items))}
+                    {historyCount < past.length && (
+                      <button
+                        onClick={() => setHistoryCount((c) => c + PAGE)}
+                        className="btn btn-outline mt-6 w-full"
+                      >
+                        Show {Math.min(PAGE, past.length - historyCount)} more{" "}
+                        {past.length - historyCount === 1 ? "day" : "days"}
+                      </button>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+          </>
+        )}
+      </div>
+    </>
   );
 }

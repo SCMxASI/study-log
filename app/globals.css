@@ -8,36 +8,64 @@
   --color-surface: var(--c-surface);
   --color-you: var(--c-you);
   --color-friend: var(--c-friend);
+  --color-danger: var(--c-danger);
 }
 
 :root {
-  --c-chalk: #f2f5f3;
-  --c-ink: #13211d;
-  --c-graphite: #5d6b66;
-  --c-rule: #e1e8e4;
-  --c-surface: #ffffff;
-  --c-you: #0f8a78;
-  --c-friend: #e8604c;
-}
-
-:root {
-  --c-chalk: #f5f3f8;
-  --c-ink: #1b1726;
-  --c-graphite: #675f78;
-  --c-rule: #e7e2ef;
-  --c-surface: #ffffff;
-  --c-you: #6a4de0;
-  --c-friend: #f08a4b;
+  color-scheme: light;
+  --c-chalk: #f6f1e3;
+  --c-ink: #2a2a22;
+  --c-graphite: #5e5a4a;
+  --c-rule: #e4dcc6;
+  --c-surface: #fffcf4;
+  --c-you: #4f7f5f;
+  --c-friend: #d9805f;
+  --c-danger: #c0262d;
 }
 
 .dark {
-  --c-chalk: #110f17;
-  --c-ink: #ece9f4;
-  --c-graphite: #a29bb5;
-  --c-rule: #272233;
-  --c-surface: #181521;
-  --c-you: #9a86ff;
-  --c-friend: #ffa466;
+  color-scheme: dark;
+  --c-chalk: #1b1a15;
+  --c-ink: #efe8d3;
+  --c-graphite: #cbc3ae;
+  --c-rule: #3a372d;
+  --c-surface: #25231d;
+  --c-you: #8dc49b;
+  --c-friend: #f0a486;
+  --c-danger: #ff6b6b;
+}
+html {
+  scroll-behavior: smooth; font-size: 106.25%;
+}
+
+body {
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 0.45s ease-out both;
 }
 
 @layer components {
@@ -45,7 +73,7 @@
     background: var(--c-surface);
     border: 1px solid var(--c-rule);
     border-radius: 1.25rem;
-    box-shadow: 0 1px 2px rgb(20 24 31 / 0.04);
+    box-shadow: 0 1px 2px rgb(43 34 24 / 0.05);
   }
 
   .field {
@@ -61,7 +89,7 @@
   }
   .field::placeholder {
     color: var(--c-graphite);
-    opacity: 0.75;
+    opacity: 0.9;
   }
   .field:focus {
     background: var(--c-surface);
@@ -79,6 +107,10 @@
   }
 
   .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
     height: 2.75rem;
     border-radius: 0.75rem;
     background: var(--c-ink);
@@ -86,15 +118,40 @@
     font-size: 0.875rem;
     font-weight: 500;
     color: var(--c-chalk);
+    box-shadow: 0 1px 2px rgb(43 34 24 / 0.25), inset 0 1px 0 rgb(255 255 255 / 0.12);
+    transition: transform 0.12s, box-shadow 0.15s, background-color 0.15s, opacity 0.15s;
   }
   .btn:hover {
-    opacity: 0.88;
+    transform: translateY(-1px);
+    box-shadow: 0 8px 16px -8px rgb(43 34 24 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.12);
+  }
+  .btn:active {
+    transform: translateY(0) scale(0.98);
   }
   .btn:disabled {
     opacity: 0.5;
+    transform: none;
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+  .btn-accent {
+    background: var(--c-you);
+    color: var(--c-chalk);
+  }
+  .btn-outline {
+    background: transparent;
+    color: var(--c-ink);
+    border: 1px solid var(--c-rule);
+    box-shadow: none;
+  }
+  .btn-outline:hover {
+    background: var(--c-surface);
+    border-color: var(--c-graphite);
+    box-shadow: none;
   }
   .btn:focus-visible,
-  .ghost:focus-visible {
+  .ghost:focus-visible,
+  .pill:focus-visible {
     outline: 2px solid var(--c-you);
     outline-offset: 2px;
   }
@@ -107,6 +164,24 @@
   .ghost:hover {
     color: var(--c-ink);
     background: color-mix(in srgb, var(--c-ink) 7%, transparent);
+  }
+
+  .pill {
+    border-radius: 9999px;
+    border: 1px solid var(--c-rule);
+    background: var(--c-surface);
+    padding: 0.25rem 0.75rem;
+    font-size: 0.8125rem;
+    color: var(--c-graphite);
+  }
+  .pill:hover {
+    color: var(--c-ink);
+    border-color: var(--c-graphite);
+  }
+  .pill[aria-pressed="true"] {
+    background: var(--c-ink);
+    border-color: var(--c-ink);
+    color: var(--c-chalk);
   }
 
   .chip {
@@ -131,5 +206,9 @@ li {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+    animation: none !important;
+  }
+  html {
+    scroll-behavior: auto;
   }
 }
