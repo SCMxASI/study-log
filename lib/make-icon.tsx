@@ -1,6 +1,20 @@
 import { ImageResponse } from "next/og";
 
-export function makeIcon(size: number) {
+export function makeIcon(size: number, rounded = false) {
+  const h = size * 0.15;
+  const gap = size * 0.1;
+  const bar = (w: number, color: string) => (
+    <div
+      style={{
+        width: size * w,
+        height: h,
+        borderRadius: h / 2,
+        background: color,
+        display: "flex",
+      }}
+    />
+  );
+
   return new ImageResponse(
     (
       <div
@@ -8,15 +22,18 @@ export function makeIcon(size: number) {
           width: "100%",
           height: "100%",
           display: "flex",
-          alignItems: "center",
+          flexDirection: "column",
+          alignItems: "flex-start",
           justifyContent: "center",
-          background: "#f8f2e4",
-          color: "#f2f5f3",
-          fontSize: size * 0.56,
-          fontWeight: 700,
+          gap,
+          paddingLeft: size * 0.2,
+          background: "#4f7f5f",
+          borderRadius: rounded ? size * 0.22 : 0,
         }}
       >
-        S
+        {bar(0.6, "#f6f1e3")}
+        {bar(0.42, "#f0a486")}
+        {bar(0.52, "#f6f1e3")}
       </div>
     ),
     { width: size, height: size }
