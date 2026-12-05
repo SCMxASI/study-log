@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import ProfileMenu from "./profile-menu";
 import Presence from "./presence";
+import { useFriend } from "./friend";
 import { TimerButton, TimerPanel, finishTimer } from "./timer";
 
 type Log = {
@@ -15,7 +16,6 @@ type Log = {
   title: string;
   duration_min: number;
   notes: string | null;
-  profiles: { display_name: string } | null;
 };
 
 type Draft = {
@@ -189,6 +189,7 @@ function EditRow({
 
 export default function Home() {
   const router = useRouter();
+  const friend = useFriend();
   const [me, setMe] = useState<{ id: string; email: string } | null>(null);
   const [logs, setLogs] = useState<Log[]>([]);
   const [subject, setSubject] = useState("");
@@ -197,6 +198,7 @@ export default function Home() {
   const [date, setDate] = useState("");
   const [notes, setNotes] = useState("");
   const [showNotes, setShowNotes] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -210,7 +212,7 @@ export default function Home() {
   const load = useCallback(async () => {
     const { data, error: err } = await supabase
       .from("study_logs")
-      .select("*, profiles(display_name)")
+      .select("*")
       .order("studied_on", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(500);
@@ -374,7 +376,7 @@ export default function Home() {
 
   if (!me) return <p className="p-8 text-graphite">Loading…</p>;
 
-  const friendName = logs.find((l) => l.user_id !== me.id)?.profiles?.display_name ?? "Friend";
+  const friendName = friend.name;
   const sum = (items: Log[]) => items.reduce((a, i) => a + i.duration_min, 0);
 
   const ws = weekStart();
@@ -436,7 +438,7 @@ export default function Home() {
                           <i
                             className={`h-1.5 w-1.5 rounded-full ${isMine ? "bg-you" : "bg-friend"}`}
                           />
-                          {isMine ? "You" : l.profiles?.display_name ?? friendName}
+                          {isMine ? "You" : friendName}
                         </span>
                       </div>
                       {l.notes && (
@@ -479,10 +481,10 @@ export default function Home() {
       <TimerPanel onStop={(m) => setMinutes(String(m))} />
 
       <div className="mx-auto max-w-3xl px-5 pb-24">
-        <header className="sticky top-0 z-10 -mx-5 flex items-center justify-between bg-chalk/80 px-5 py-4 backdrop-blur">
-          <h1 className="text-lg font-semibold tracking-tight">Study Log</h1>
-          <div className="flex items-center gap-3">
-            <Presence name={friendName} />
+        <header className="sticky top-0 z-10 -mx-5 flex items-center justify-between gap-3 bg-chalk/80 px-5 py-4 backdrop-blur">
+          <h1 className="shrink-0 text-lg font-semibold tracking-tight">Study Log</h1>
+          <div className="flex min-w-0 items-center gap-3">
+            <Presence />
             <ProfileMenu current="feed" />
           </div>
         </header>
@@ -493,7 +495,7 @@ export default function Home() {
             <TimerButton />
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-[10rem_1fr_11.5rem_auto]">
+          <div className="grid grid-cols-[1fr_auto] gap-2 sm:grid-cols-[10rem_1fr_11.5rem_auto]">
             <input
               list="subjects"
               aria-label="Subject"
@@ -501,7 +503,7 @@ export default function Home() {
               maxLength={40}
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              className="field"
+              className="field col-span-2 sm:col-span-1"
             />
             <datalist id="subjects">
               {mySubjects.map((s) => (
@@ -514,7 +516,7 @@ export default function Home() {
               maxLength={120}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="field"
+              className="field col-span-2 sm:col-span-1"
             />
             <DurationInput value={minutes} onChange={setMinutes} />
             <button type="submit" disabled={saving} className="btn btn-accent">
@@ -522,52 +524,66 @@ export default function Home() {
             </button>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="mr-1 text-sm text-graphite">Quick</span>
-            {QUICK.map((qm) => (
-              <button
-                key={qm}
-                type="button"
-                aria-pressed={parseInt(minutes, 10) === qm}
-                onClick={() => setMinutes(String(qm))}
-                className="pill"
-              >
-                {fmt(qm)}
+          <button
+            type="button"
+            onClick={() => setShowMore((v) => !v)}
+            aria-expanded={showMore}
+            className="ghost -ml-2.5 mt-2 text-sm sm:hidden"
+          >
+            {showMore
+              ? "Fewer options"
+              : `Date, quick times, notes${date && date !== t ? " (date changed)" : ""}`}
+          </button>
+
+          <div className={`${showMore ? "block" : "hidden"} sm:block`}>
+            <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible">
+              <span className="mr-1 hidden self-center text-sm text-graphite sm:inline">Quick</span>
+              {QUICK.map((qm) => (
+                <button
+                  key={qm}
+                  type="button"
+                  aria-pressed={parseInt(minutes, 10) === qm}
+                  onClick={() => setMinutes(String(qm))}
+                  className="pill shrink-0 whitespace-nowrap"
+                >
+                  {fmt(qm)}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="mr-1 hidden text-sm text-graphite sm:inline">Date</span>
+              <button type="button" aria-pressed={date === t} onClick={() => setDate(t)} className="pill">
+                Today
               </button>
-            ))}
+              <button type="button" aria-pressed={date === y} onClick={() => setDate(y)} className="pill">
+                Yesterday
+              </button>
+              <input
+                type="date"
+                aria-label="Date"
+                max={t}
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="field h-9 w-auto"
+              />
+              <button type="button" onClick={() => setShowNotes((v) => !v)} className="ghost ml-auto text-sm">
+                {showNotes ? "Remove notes" : "Add notes"}
+              </button>
+            </div>
+
+            {showNotes && (
+              <textarea
+                aria-label="Notes"
+                placeholder="What stuck, what didn't, links…"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                rows={3}
+                className="field mt-3"
+              />
+            )}
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="mr-1 text-sm text-graphite">Date</span>
-            <button type="button" aria-pressed={date === t} onClick={() => setDate(t)} className="pill">
-              Today
-            </button>
-            <button type="button" aria-pressed={date === y} onClick={() => setDate(y)} className="pill">
-              Yesterday
-            </button>
-            <input
-              type="date"
-              aria-label="Date"
-              max={t}
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="field h-9 w-auto"
-            />
-            <button type="button" onClick={() => setShowNotes((v) => !v)} className="ghost ml-auto text-sm">
-              {showNotes ? "Remove notes" : "Add notes"}
-            </button>
-          </div>
-
-          {showNotes && (
-            <textarea
-              aria-label="Notes"
-              placeholder="What stuck, what didn't, links…"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={3}
-              className="field mt-3"
-            />
-          )}
           {notice && <p className="mt-3 text-sm text-graphite">{notice}</p>}
           {error && <p className="mt-3 text-sm text-danger">{error}</p>}
         </form>
@@ -620,7 +636,7 @@ export default function Home() {
               <button
                 key={w}
                 onClick={() => setWho(w)}
-                className={`rounded-full px-3.5 py-1.5 ${
+                className={`max-w-[8rem] truncate rounded-full px-3.5 py-1.5 ${
                   who === w ? "bg-ink text-chalk" : "text-graphite hover:text-ink"
                 }`}
               >

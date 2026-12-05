@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { resetFriend, saveNickname, useFriend } from "./friend";
 
 function subscribeTheme(onChange: () => void) {
   const observer = new MutationObserver(onChange);
@@ -26,6 +27,7 @@ const ICONS = {
   moon: "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z",
   sun: "M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10l1.4 1.4M5.6 18.4l1.4-1.4m10-10l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
   logout: "M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M15 8l4 4-4 4M19 12H9",
+  pencil: "M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4",
 };
 
 function Icon({ d }: { d: string }) {
@@ -40,6 +42,7 @@ function Icon({ d }: { d: string }) {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
+      className="shrink-0"
     >
       <path d={d} />
     </svg>
@@ -55,9 +58,14 @@ const cell = (v: unknown) => {
 
 export default function ProfileMenu({ current }: { current: "feed" | "stats" }) {
   const router = useRouter();
+  const friend = useFriend();
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [nick, setNick] = useState("");
+  const [nickErr, setNickErr] = useState("");
+  const [nickSaving, setNickSaving] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const pointer = useRef("");
 
@@ -67,6 +75,12 @@ export default function ProfileMenu({ current }: { current: "feed" | "stats" }) 
     () => false
   );
 
+  function close() {
+    setOpen(false);
+    setEditing(false);
+    setNickErr("");
+  }
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? ""));
   }, []);
@@ -74,10 +88,18 @@ export default function ProfileMenu({ current }: { current: "feed" | "stats" }) 
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
+      if (!wrap.current?.contains(e.target as Node)) {
+        setOpen(false);
+        setEditing(false);
+        setNickErr("");
+      }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        setEditing(false);
+        setNickErr("");
+      }
     };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
@@ -93,6 +115,28 @@ export default function ProfileMenu({ current }: { current: "feed" | "stats" }) 
     try {
       localStorage.setItem("theme", next ? "dark" : "light");
     } catch {}
+  }
+
+  async function submitNick(e: React.FormEvent) {
+    e.preventDefault();
+    setNickSaving(true);
+    setNickErr("");
+    const err = await saveNickname(nick);
+    setNickSaving(false);
+    if (err) setNickErr(err);
+    else setEditing(false);
+  }
+
+  async function clearNick() {
+    setNickSaving(true);
+    setNickErr("");
+    const err = await saveNickname("");
+    setNickSaving(false);
+    if (err) setNickErr(err);
+    else {
+      setNick("");
+      setEditing(false);
+    }
   }
 
   async function exportCsv() {
@@ -133,11 +177,12 @@ export default function ProfileMenu({ current }: { current: "feed" | "stats" }) 
       URL.revokeObjectURL(url);
     } finally {
       setExporting(false);
-      setOpen(false);
+      close();
     }
   }
 
   async function logout() {
+    resetFriend();
     await supabase.auth.signOut();
     router.replace("/login");
   }
@@ -147,7 +192,7 @@ export default function ProfileMenu({ current }: { current: "feed" | "stats" }) 
       ref={wrap}
       className="relative"
       onPointerEnter={(e) => e.pointerType === "mouse" && setOpen(true)}
-      onPointerLeave={(e) => e.pointerType === "mouse" && setOpen(false)}
+      onPointerLeave={(e) => e.pointerType === "mouse" && !editing && setOpen(false)}
     >
       <button
         aria-label="Account menu"
@@ -177,6 +222,54 @@ export default function ProfileMenu({ current }: { current: "feed" | "stats" }) 
                 <Icon d={ICONS.stats} /> Stats
               </Link>
             )}
+
+            {friend.id &&
+              (editing ? (
+                <form onSubmit={submitNick} className="px-2 py-2">
+                  <label htmlFor="nick" className="mb-1.5 block text-xs text-graphite">
+                    What do you call {friend.displayName || "them"}?
+                  </label>
+                  <input
+                    id="nick"
+                    autoFocus
+                    value={nick}
+                    onChange={(e) => setNick(e.target.value)}
+                    maxLength={24}
+                    placeholder={friend.displayName || "Nickname"}
+                    className="field h-10"
+                  />
+                  {nickErr && <p className="mt-1.5 text-xs text-danger">{nickErr}</p>}
+                  <div className="mt-2 flex gap-2">
+                    <button type="submit" disabled={nickSaving} className="btn btn-accent h-9 flex-1 px-3">
+                      {nickSaving ? "Saving…" : "Save"}
+                    </button>
+                    {friend.nickname && (
+                      <button
+                        type="button"
+                        onClick={clearNick}
+                        disabled={nickSaving}
+                        className="btn btn-outline h-9 px-3"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-2 text-xs text-graphite">Only you see this nickname.</p>
+                </form>
+              ) : (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setNick(friend.nickname);
+                    setEditing(true);
+                  }}
+                  className={item}
+                >
+                  <Icon d={ICONS.pencil} />
+                  <span className="truncate">Nickname for {friend.name}</span>
+                </button>
+              ))}
+
             <button role="menuitem" onClick={exportCsv} disabled={exporting} className={item}>
               <Icon d={ICONS.download} /> {exporting ? "Exporting…" : "Export my logs (CSV)"}
             </button>

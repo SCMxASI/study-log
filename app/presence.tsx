@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
+import { useFriend } from "./friend";
 
-export default function Presence({ name = "Friend" }: { name?: string }) {
-  const [onlineName, setOnlineName] = useState<string | null>(null);
+export default function Presence() {
+  const { name } = useFriend();
+  const [online, setOnline] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -17,26 +19,16 @@ export default function Presence({ name = "Friend" }: { name?: string }) {
       if (!s || !alive) return;
       const myId = s.user.id;
 
-      const { data: prof } = await supabase
-        .from("profiles")
-        .select("display_name")
-        .eq("id", myId)
-        .single();
-      if (!alive) return;
-
       const ch = supabase.channel("study-log-presence", {
         config: { presence: { key: myId } },
       });
       channel = ch;
 
       ch.on("presence", { event: "sync" }, () => {
-        const state = ch.presenceState<{ name: string }>();
-        const others = Object.entries(state).filter(([key]) => key !== myId);
-        setOnlineName(others.length ? others[0][1][0]?.name ?? "Friend" : null);
+        const others = Object.keys(ch.presenceState()).filter((k) => k !== myId);
+        setOnline(others.length > 0);
       }).subscribe(async (status) => {
-        if (status === "SUBSCRIBED") {
-          await ch.track({ name: prof?.display_name ?? "Friend" });
-        }
+        if (status === "SUBSCRIBED") await ch.track({ at: Date.now() });
       });
     })();
 
@@ -46,21 +38,19 @@ export default function Presence({ name = "Friend" }: { name?: string }) {
     };
   }, []);
 
-  const online = onlineName !== null;
-  const label = onlineName ?? name;
-
   return (
     <span
-      className="flex items-center gap-2 text-sm text-graphite"
-      title={`${label} is ${online ? "online" : "offline"}`}
+      className={`flex min-w-0 items-center gap-2 text-sm ${online ? "text-ink" : "text-graphite"}`}
+      title={`${name} is ${online ? "online" : "offline"}`}
     >
       <i
-        className={`h-2.5 w-2.5 rounded-full ${
+        className={`h-2.5 w-2.5 shrink-0 rounded-full ${
           online ? "bg-emerald-500 shadow-[0_0_0_3px_rgb(16_185_129/0.25)]" : "bg-graphite/40"
         }`}
       />
-      <span className="hidden sm:inline">
-        {label} is {online ? "online" : "offline"}
+      <span className="max-w-[6.5rem] truncate sm:max-w-[12rem]">
+        {name}
+        <span className="hidden sm:inline"> is {online ? "online" : "offline"}</span>
       </span>
     </span>
   );

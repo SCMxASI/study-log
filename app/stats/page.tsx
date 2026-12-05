@@ -1,5 +1,5 @@
 "use client";
-
+import { useFriend } from "../friend";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -121,7 +121,7 @@ function Dashboard({
   const sum = (a: Row[]) => a.reduce((s, r) => s + r.duration_min, 0);
 
   const other = rows.find((r) => r.user_id !== meId);
-  const friendName = other?.profiles?.display_name ?? "Friend";
+  const friendName = useFriend().name;
   const friendId = other?.user_id ?? Object.keys(initialGoals).find((k) => k !== meId) ?? null;
 
   const weekMine = sum(mine.filter((r) => r.studied_on >= wk));
@@ -144,8 +144,8 @@ function Dashboard({
     .slice(0, 8);
   const subjMax = Math.max(1, ...subjects.map((s) => s.v[0] + s.v[1]));
 
-  // last 14 days
-  const days14 = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6));
+  // last 7 days
+  const days7 = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6));
   const myDates = new Set(mine.map((r) => r.studied_on));
   const theirDates = new Set(theirs.map((r) => r.studied_on));
 
@@ -179,7 +179,7 @@ function Dashboard({
             <header className="sticky top-0 z-10 -mx-5 flex items-center justify-between bg-chalk/80 px-5 py-4 backdrop-blur">
         <h1 className="text-lg font-semibold tracking-tight">Stats</h1>
         <div className="flex items-center gap-3">
-          <Presence name={friendName} />
+          <Presence />
           <ProfileMenu current="stats" />
         </div>
       </header>
@@ -288,12 +288,12 @@ function Dashboard({
       </section>
 
       <section className="card p-5">
-                <h2 className="mb-1 font-medium">Last 14 days</h2>
+                <h2 className="mb-1 font-medium">Last 7 days</h2>
         <p className="mb-5 text-sm text-graphite">
           A filled dot means that day had a study session.
         </p>
         <DayStrip
-          days={days14}
+          days={days7}
           rows={[
             { name: "You", color: "var(--c-you)", studied: myDates },
             { name: friendName, color: "var(--c-friend)", studied: theirDates },
