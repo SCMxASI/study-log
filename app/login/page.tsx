@@ -4,9 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
-const field =
-  "h-11 w-full rounded-md border border-rule bg-white px-3 text-sm outline-none focus:border-ink focus-visible:ring-2 focus-visible:ring-ink/20";
-
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -25,17 +22,17 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-xs flex-col justify-center px-5">
+    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-5">
       <h1 className="text-2xl font-semibold tracking-tight">Study Log</h1>
-      <p className="mb-8 mt-1 text-graphite">Sign in to log your sessions.</p>
-      <form onSubmit={handleLogin} className="space-y-3">
+      <p className="mb-6 mt-1 text-graphite">Sign in to log your sessions.</p>
+      <form onSubmit={handleLogin} className="card space-y-3 p-5">
         <input
           type="email"
           aria-label="Email"
           placeholder="Email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className={field}
+          className="field"
           required
         />
         <input
@@ -44,15 +41,11 @@ export default function LoginPage() {
           placeholder="Password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className={field}
+          className="field"
           required
         />
         {error && <p className="text-sm text-red-700">{error}</p>}
-        <button
-          type="submit"
-          disabled={loading}
-          className="h-11 w-full rounded-md bg-ink text-sm font-medium text-chalk disabled:opacity-50"
-        >
+        <button type="submit" disabled={loading} className="btn w-full">
           {loading ? "Signing in…" : "Sign in"}
         </button>
       </form>

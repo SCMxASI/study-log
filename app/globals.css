@@ -1,14 +1,131 @@
 @import "tailwindcss";
 
-@theme {
-  --color-chalk: #f3f4f2;
-  --color-ink: #16181d;
-  --color-graphite: #5a606b;
-  --color-rule: #d9dce1;
-  --color-you: #2b4edb;
-  --color-friend: #e0a100;
+@theme inline {
+  --color-chalk: var(--c-chalk);
+  --color-ink: var(--c-ink);
+  --color-graphite: var(--c-graphite);
+  --color-rule: var(--c-rule);
+  --color-surface: var(--c-surface);
+  --color-you: var(--c-you);
+  --color-friend: var(--c-friend);
+}
+
+:root {
+  --c-chalk: #eef0f3;
+  --c-ink: #14171c;
+  --c-graphite: #5c6370;
+  --c-rule: #e3e6ea;
+  --c-surface: #ffffff;
+  --c-you: #2b4edb;
+  --c-friend: #e0a100;
+}
+
+.dark {
+  --c-chalk: #101216;
+  --c-ink: #eceef1;
+  --c-graphite: #9aa1ad;
+  --c-rule: #262a32;
+  --c-surface: #181b21;
+  --c-you: #7c97ff;
+  --c-friend: #f0b429;
 }
 
 body {
   font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+@layer components {
+  .card {
+    background: var(--c-surface);
+    border: 1px solid var(--c-rule);
+    border-radius: 1.25rem;
+    box-shadow: 0 1px 2px rgb(20 24 31 / 0.04);
+  }
+
+  .field {
+    height: 2.75rem;
+    width: 100%;
+    border-radius: 0.75rem;
+    border: 1px solid transparent;
+    background: var(--c-chalk);
+    padding: 0 0.875rem;
+    font-size: 0.875rem;
+    color: var(--c-ink);
+    outline: none;
+  }
+  .field::placeholder {
+    color: var(--c-graphite);
+    opacity: 0.75;
+  }
+  .field:focus {
+    background: var(--c-surface);
+    border-color: var(--c-you);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-you) 22%, transparent);
+  }
+  .field-solid {
+    background: var(--c-surface);
+    border-color: var(--c-rule);
+  }
+  textarea.field {
+    height: auto;
+    padding: 0.75rem 0.875rem;
+    line-height: 1.5;
+  }
+
+  .btn {
+    height: 2.75rem;
+    border-radius: 0.75rem;
+    background: var(--c-ink);
+    padding: 0 1.25rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--c-chalk);
+  }
+  .btn:hover {
+    opacity: 0.88;
+  }
+  .btn:disabled {
+    opacity: 0.5;
+  }
+  .btn:focus-visible,
+  .ghost:focus-visible {
+    outline: 2px solid var(--c-you);
+    outline-offset: 2px;
+  }
+
+  .ghost {
+    border-radius: 0.5rem;
+    padding: 0.25rem 0.625rem;
+    color: var(--c-graphite);
+  }
+  .ghost:hover {
+    color: var(--c-ink);
+    background: color-mix(in srgb, var(--c-ink) 7%, transparent);
+  }
+
+  .chip {
+    display: inline-block;
+    border-radius: 9999px;
+    background: var(--c-chalk);
+    padding: 0.125rem 0.625rem;
+    font-size: 0.75rem;
+    color: var(--c-graphite);
+  }
+}
+
+button,
+input,
+select,
+textarea,
+li {
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s,
+    box-shadow 0.15s, opacity 0.15s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import ThemeToggle from "./theme-toggle";
 
 type Log = {
   id: string;
@@ -15,9 +16,17 @@ type Log = {
   profiles: { display_name: string } | null;
 };
 
+type Draft = {
+  subject: string;
+  title: string;
+  duration_min: number;
+  studied_on: string;
+  notes: string | null;
+};
+
 const BAR_MAX = 180; // a full bar = 3 hours
 
-const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local time
+const today = () => new Date().toLocaleDateString("en-CA");
 
 const fmt = (m: number) => {
   const h = Math.floor(m / 60);
@@ -38,8 +47,73 @@ function dayLabel(d: string) {
   });
 }
 
-const field =
-  "h-10 rounded-md border border-rule bg-white px-3 text-sm outline-none focus:border-ink focus-visible:ring-2 focus-visible:ring-ink/20";
+function weekStart() {
+  const d = new Date();
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // Monday
+  return d.toLocaleDateString("en-CA");
+}
+
+function EditRow({
+  log,
+  onSave,
+  onCancel,
+}: {
+  log: Log;
+  onSave: (v: Draft) => void;
+  onCancel: () => void;
+}) {
+  const [subject, setSubject] = useState(log.subject);
+  const [title, setTitle] = useState(log.title);
+  const [minutes, setMinutes] = useState(String(log.duration_min));
+  const [date, setDate] = useState(log.studied_on);
+  const [notes, setNotes] = useState(log.notes ?? "");
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const mins = parseInt(minutes, 10);
+    if (!subject.trim() || !title.trim() || !mins || mins < 1) return;
+    onSave({
+      subject: subject.trim(),
+      title: title.trim(),
+      duration_min: mins,
+      studied_on: date,
+      notes: notes.trim() || null,
+    });
+  }
+
+  return (
+    <form onSubmit={submit} className="col-span-2 space-y-2">
+      <div className="grid gap-2 sm:grid-cols-[10rem_1fr_6rem]">
+        <input aria-label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} className="field" />
+        <input aria-label="Topic" value={title} onChange={(e) => setTitle(e.target.value)} className="field" />
+        <input type="number" min={1} max={1440} aria-label="Minutes" value={minutes} onChange={(e) => setMinutes(e.target.value)} className="field" />
+      </div>
+      <input
+        type="date"
+        aria-label="Date"
+        value={date}
+        onChange={(e) => setDate(e.target.value)}
+        className="field h-9 w-auto"
+      />
+      <textarea
+        aria-label="Notes"
+        placeholder="Notes"
+        rows={2}
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
+        className="field"
+      />
+      <div className="flex items-center gap-2 text-sm">
+        <button type="submit" className="btn h-9">
+          Save changes
+        </button>
+        <button type="button" onClick={onCancel} className="ghost">
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
 
 export default function Home() {
   const router = useRouter();
@@ -53,6 +127,10 @@ export default function Home() {
   const [showNotes, setShowNotes] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [who, setWho] = useState<"all" | "me" | "friend">("all");
+  const [subj, setSubj] = useState("all");
 
   const load = useCallback(async () => {
     const { data, error: err } = await supabase
@@ -60,7 +138,7 @@ export default function Home() {
       .select("*, profiles(display_name)")
       .order("studied_on", { ascending: false })
       .order("created_at", { ascending: false })
-      .limit(300);
+      .limit(500);
     if (err) setError(err.message);
     else setLogs((data ?? []) as unknown as Log[]);
   }, []);
@@ -72,11 +150,23 @@ export default function Home() {
         router.replace("/login");
         return;
       }
-            setMe({ id: s.user.id, email: s.user.email ?? "" });
+      setMe({ id: s.user.id, email: s.user.email ?? "" });
       setDate((d) => d || today());
       load();
     });
   }, [router, load]);
+
+  // live updates
+  useEffect(() => {
+    if (!me) return;
+    const channel = supabase
+      .channel("study_logs_live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "study_logs" }, () => load())
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [me, load]);
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
@@ -106,6 +196,16 @@ export default function Home() {
     load();
   }
 
+  async function saveEdit(id: string, v: Draft) {
+    const { error: err } = await supabase.from("study_logs").update(v).eq("id", id);
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    setEditingId(null);
+    load();
+  }
+
   async function remove(id: string) {
     if (!confirm("Delete this entry?")) return;
     const { error: err } = await supabase.from("study_logs").delete().eq("id", id);
@@ -118,48 +218,73 @@ export default function Home() {
     router.replace("/login");
   }
 
+  const mySubjects = useMemo(
+    () => [...new Set(logs.filter((l) => l.user_id === me?.id).map((l) => l.subject))],
+    [logs, me]
+  );
+  const allSubjects = useMemo(() => [...new Set(logs.map((l) => l.subject))].sort(), [logs]);
+
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return logs.filter((l) => {
+      if (who === "me" && l.user_id !== me?.id) return false;
+      if (who === "friend" && l.user_id === me?.id) return false;
+      if (subj !== "all" && l.subject !== subj) return false;
+      if (needle && !`${l.title} ${l.subject} ${l.notes ?? ""}`.toLowerCase().includes(needle))
+        return false;
+      return true;
+    });
+  }, [logs, q, who, subj, me]);
+
   const days = useMemo(() => {
     const map = new Map<string, Log[]>();
-    for (const l of logs) {
+    for (const l of filtered) {
       const arr = map.get(l.studied_on) ?? [];
       arr.push(l);
       map.set(l.studied_on, arr);
     }
     return [...map.entries()];
-  }, [logs]);
-
-  const mySubjects = useMemo(
-    () => [...new Set(logs.filter((l) => l.user_id === me?.id).map((l) => l.subject))],
-    [logs, me]
-  );
+  }, [filtered]);
 
   if (!me) return <p className="p-8 text-graphite">Loading…</p>;
 
-  const friendName =
-    logs.find((l) => l.user_id !== me.id)?.profiles?.display_name ?? "Friend";
+  const friendName = logs.find((l) => l.user_id !== me.id)?.profiles?.display_name ?? "Friend";
   const sum = (items: Log[]) => items.reduce((a, i) => a + i.duration_min, 0);
+
+  const ws = weekStart();
+  const week = logs.filter((l) => l.studied_on >= ws);
+  const myWeek = sum(week.filter((l) => l.user_id === me.id));
+  const theirWeek = sum(week.filter((l) => l.user_id !== me.id));
+  const weekMax = Math.max(myWeek, theirWeek, 1);
 
   return (
     <div className="mx-auto max-w-3xl px-5 pb-24">
-      <header className="flex items-baseline justify-between py-6">
+      <header className="sticky top-0 z-10 -mx-5 flex items-center justify-between bg-chalk/80 px-5 py-4 backdrop-blur">
         <h1 className="text-lg font-semibold tracking-tight">Study Log</h1>
-        <div className="flex items-baseline gap-4 text-sm text-graphite">
-          <span className="hidden sm:inline">{me.email}</span>
-          <button onClick={logout} className="underline underline-offset-4 hover:text-ink">
+        <div className="flex items-center gap-1 text-sm">
+          <ThemeToggle />
+          <button onClick={logout} className="ghost">
             Log out
           </button>
+          <span
+            title={me.email}
+            className="ml-2 grid h-8 w-8 place-items-center rounded-full bg-you text-sm font-medium text-chalk"
+          >
+            {me.email[0]?.toUpperCase()}
+          </span>
         </div>
       </header>
 
-      <form onSubmit={add} className="border-y border-rule py-4">
-        <div className="grid gap-2 sm:grid-cols-[10rem_1fr_6rem_auto]">
+      <form onSubmit={add} className="card mt-2 p-4">
+        <p className="mb-3 font-medium">Log a session</p>
+        <div className="grid gap-2 sm:grid-cols-[10rem_1fr_6.5rem_auto]">
           <input
             list="subjects"
             aria-label="Subject"
             placeholder="Subject"
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
-            className={field}
+            className="field"
           />
           <datalist id="subjects">
             {mySubjects.map((s) => (
@@ -171,7 +296,7 @@ export default function Home() {
             placeholder="What did you study?"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className={field}
+            className="field"
           />
           <input
             type="number"
@@ -181,30 +306,22 @@ export default function Home() {
             placeholder="Minutes"
             value={minutes}
             onChange={(e) => setMinutes(e.target.value)}
-            className={field}
+            className="field"
           />
-          <button
-            type="submit"
-            disabled={saving}
-            className="h-10 rounded-md bg-ink px-5 text-sm font-medium text-chalk disabled:opacity-50"
-          >
+          <button type="submit" disabled={saving} className="btn">
             {saving ? "Saving…" : "Add"}
           </button>
         </div>
 
-        <div className="mt-3 flex items-center gap-4 text-sm text-graphite">
+        <div className="mt-3 flex items-center gap-3 text-sm">
           <input
             type="date"
             aria-label="Date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="rounded-md border border-rule bg-white px-2 py-1 text-ink"
+            className="field h-9 w-auto"
           />
-          <button
-            type="button"
-            onClick={() => setShowNotes((v) => !v)}
-            className="underline underline-offset-4 hover:text-ink"
-          >
+          <button type="button" onClick={() => setShowNotes((v) => !v)} className="ghost">
             {showNotes ? "Remove notes" : "Add notes"}
           </button>
         </div>
@@ -216,26 +333,87 @@ export default function Home() {
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={3}
-            className="mt-3 w-full rounded-md border border-rule bg-white px-3 py-2 text-sm outline-none focus:border-ink"
+            className="field mt-3"
           />
         )}
         {error && <p className="mt-3 text-sm text-red-700">{error}</p>}
       </form>
 
-      {days.length === 0 && (
-        <p className="py-16 text-graphite">
-          Nothing logged yet. Add your first session in the row above.
+      <section className="card mt-6 p-5">
+        <h2 className="mb-4 font-medium">This week</h2>
+        <div className="space-y-3">
+          {[
+            { name: "You", v: myWeek, c: "bg-you" },
+            { name: friendName, v: theirWeek, c: "bg-friend" },
+          ].map((r, i) => (
+            <div key={i} className="grid grid-cols-[5rem_1fr_4.5rem] items-center gap-3 text-sm">
+              <span className="truncate text-graphite">{r.name}</span>
+              <div className="h-2.5 rounded-full bg-chalk">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-500 ${r.c}`}
+                  style={{ width: `${(r.v / weekMax) * 100}%` }}
+                />
+              </div>
+              <span className="text-right font-medium tabular-nums">{fmt(r.v)}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <div className="mt-8 flex flex-wrap items-center gap-2">
+        <input
+          type="search"
+          aria-label="Search entries"
+          placeholder="Search entries"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          className="field field-solid w-56"
+        />
+        <select
+          aria-label="Subject filter"
+          value={subj}
+          onChange={(e) => setSubj(e.target.value)}
+          className="field field-solid w-auto"
+        >
+          <option value="all">All subjects</option>
+          {allSubjects.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+        <div className="flex h-11 items-center rounded-full border border-rule bg-surface p-1 text-sm">
+          {(["all", "me", "friend"] as const).map((w) => (
+            <button
+              key={w}
+              onClick={() => setWho(w)}
+              className={`rounded-full px-3.5 py-1.5 ${
+                who === w ? "bg-ink text-chalk" : "text-graphite hover:text-ink"
+              }`}
+            >
+              {w === "all" ? "Everyone" : w === "me" ? "You" : friendName}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {logs.length === 0 && (
+        <p className="card mt-6 p-10 text-center text-graphite">
+          Nothing logged yet. Add your first session above.
         </p>
+      )}
+      {logs.length > 0 && days.length === 0 && (
+        <p className="card mt-6 p-10 text-center text-graphite">No entries match these filters.</p>
       )}
 
       {days.map(([d, items]) => {
         const mine = items.filter((i) => i.user_id === me.id);
         const theirs = items.filter((i) => i.user_id !== me.id);
         return (
-          <section key={d} className="mt-10">
-            <div className="flex items-baseline justify-between border-b border-ink pb-2">
+          <section key={d} className="mt-8">
+            <div className="mb-2 flex items-baseline justify-between px-1">
               <h2 className="font-semibold">{dayLabel(d)}</h2>
-              <div className="flex gap-5 text-sm tabular-nums text-graphite">
+              <div className="flex gap-4 text-sm tabular-nums text-graphite">
                 {mine.length > 0 && (
                   <span className="flex items-center gap-1.5">
                     <i className="h-2 w-2 rounded-full bg-you" />
@@ -251,43 +429,64 @@ export default function Home() {
               </div>
             </div>
 
-            <ul>
+            <ul className="card divide-y divide-rule overflow-hidden">
               {items.map((l) => {
                 const isMine = l.user_id === me.id;
                 return (
                   <li
                     key={l.id}
-                    className="group grid grid-cols-[1fr_auto] gap-x-4 border-b border-rule py-3"
+                    className="group grid grid-cols-[1fr_auto] gap-x-4 px-5 py-4 hover:bg-chalk/50"
                   >
-                    <div>
-                      <p className="font-medium">{l.title}</p>
-                      <div className="flex gap-3 text-sm text-graphite">
-                        <span>{l.subject}</span>
-                        <span>{isMine ? "You" : l.profiles?.display_name ?? friendName}</span>
-                      </div>
-                      {l.notes && (
-                        <p className="mt-2 max-w-prose whitespace-pre-wrap text-sm leading-relaxed">
-                          {l.notes}
-                        </p>
-                      )}
-                    </div>
-                    <div className="text-right tabular-nums">
-                      <p>{fmt(l.duration_min)}</p>
-                      {isMine && (
-                        <button
-                          onClick={() => remove(l.id)}
-                          className="text-xs text-graphite underline underline-offset-4 opacity-0 hover:text-ink focus:opacity-100 group-hover:opacity-100"
-                        >
-                          Delete
-                        </button>
-                      )}
-                    </div>
-                    <div className="col-span-2 mt-3 h-1 rounded-full bg-rule/60">
-                      <div
-                        className={`h-full rounded-full ${isMine ? "bg-you" : "bg-friend"}`}
-                        style={{ width: `${Math.min(100, (l.duration_min / BAR_MAX) * 100)}%` }}
+                    {editingId === l.id ? (
+                      <EditRow
+                        log={l}
+                        onSave={(v) => saveEdit(l.id, v)}
+                        onCancel={() => setEditingId(null)}
                       />
-                    </div>
+                    ) : (
+                      <>
+                        <div>
+                          <p className="font-medium">{l.title}</p>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-graphite">
+                            <span className="chip">{l.subject}</span>
+                            <span className="flex items-center gap-1.5">
+                              <i
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  isMine ? "bg-you" : "bg-friend"
+                                }`}
+                              />
+                              {isMine ? "You" : l.profiles?.display_name ?? friendName}
+                            </span>
+                          </div>
+                          {l.notes && (
+                            <p className="mt-3 max-w-prose whitespace-pre-wrap text-sm leading-relaxed text-graphite">
+                              {l.notes}
+                            </p>
+                          )}
+                        </div>
+                        <div className="text-right">
+                          <p className="font-medium tabular-nums">{fmt(l.duration_min)}</p>
+                          {isMine && (
+                            <div className="-mr-2 mt-1 flex justify-end text-xs opacity-0 focus-within:opacity-100 group-hover:opacity-100">
+                              <button onClick={() => setEditingId(l.id)} className="ghost">
+                                Edit
+                              </button>
+                              <button onClick={() => remove(l.id)} className="ghost">
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        <div className="col-span-2 mt-3 h-1.5 rounded-full bg-chalk">
+                          <div
+                            className={`h-full rounded-full ${isMine ? "bg-you" : "bg-friend"}`}
+                            style={{
+                              width: `${Math.min(100, (l.duration_min / BAR_MAX) * 100)}%`,
+                            }}
+                          />
+                        </div>
+                      </>
+                    )}
                   </li>
                 );
               })}
