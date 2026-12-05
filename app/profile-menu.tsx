@@ -1,0 +1,166 @@
+"use client";
+
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+
+function subscribeTheme(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["class"],
+  });
+  return () => observer.disconnect();
+}
+
+const item =
+  "block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-chalk focus-visible:bg-chalk focus-visible:outline-none disabled:opacity-50";
+
+// quote every cell; neutralise spreadsheet formulas
+const cell = (v: unknown) => {
+  let s = String(v ?? "");
+  if (/^[=+\-@]/.test(s)) s = "'" + s;
+  return `"${s.replace(/"/g, '""')}"`;
+};
+
+export default function ProfileMenu({ current }: { current: "feed" | "stats" }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const pointer = useRef("");
+
+  const dark = useSyncExternalStore(
+    subscribeTheme,
+    () => document.documentElement.classList.contains("dark"),
+    () => false
+  );
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? ""));
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  function toggleTheme() {
+    const next = !dark;
+    document.documentElement.classList.toggle("dark", next);
+    try {
+      localStorage.setItem("theme", next ? "dark" : "light");
+    } catch {}
+  }
+
+  async function exportCsv() {
+    setExporting(true);
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const uid = sess.session?.user.id;
+      if (!uid) return;
+
+      const rows: Record<string, unknown>[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase
+          .from("study_logs")
+          .select("studied_on, subject, title, duration_min, notes")
+          .eq("user_id", uid)
+          .order("studied_on", { ascending: true })
+          .order("created_at", { ascending: true })
+          .range(from, from + 999);
+        if (error || !data) break;
+        rows.push(...data);
+        if (data.length < 1000) break;
+      }
+
+      const lines = [["date", "subject", "topic", "minutes", "notes"].join(",")];
+      for (const r of rows) {
+        lines.push(
+          [r.studied_on, r.subject, r.title, r.duration_min, r.notes].map(cell).join(",")
+        );
+      }
+      const blob = new Blob(["\ufeff" + lines.join("\r\n")], {
+        type: "text/csv;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `study-log-${new Date().toLocaleDateString("en-CA")}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExporting(false);
+      setOpen(false);
+    }
+  }
+
+  async function logout() {
+    await supabase.auth.signOut();
+    router.replace("/login");
+  }
+
+  return (
+    <div
+      ref={wrap}
+      className="relative"
+      onPointerEnter={(e) => e.pointerType === "mouse" && setOpen(true)}
+      onPointerLeave={(e) => e.pointerType === "mouse" && setOpen(false)}
+    >
+      <button
+        aria-label="Account menu"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onPointerDown={(e) => (pointer.current = e.pointerType)}
+        onClick={(e) =>
+          setOpen((o) => (e.detail > 0 && pointer.current === "mouse" ? true : !o))
+        }
+        className="grid h-9 w-9 place-items-center rounded-full bg-you text-sm font-medium text-chalk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-you"
+      >
+        {email[0]?.toUpperCase() ?? ""}
+      </button>
+
+      {open && (
+        <div role="menu" className="absolute right-0 top-full z-20 w-60 pt-2">
+          <div className="card p-1.5 shadow-lg">
+            <p className="truncate px-3 py-2 text-xs text-graphite">{email}</p>
+            <div className="my-1 h-px bg-rule" />
+            {current !== "feed" && (
+              <Link href="/" role="menuitem" className={item}>
+                Feed
+              </Link>
+            )}
+            {current !== "stats" && (
+              <Link href="/stats" role="menuitem" className={item}>
+                Stats
+              </Link>
+            )}
+            <button role="menuitem" onClick={exportCsv} disabled={exporting} className={item}>
+              {exporting ? "Exporting…" : "Export my logs (CSV)"}
+            </button>
+            <div className="my-1 h-px bg-rule" />
+            <button role="menuitem" onClick={toggleTheme} className={item}>
+              {dark ? "Light mode" : "Dark mode"}
+            </button>
+            <button role="menuitem" onClick={logout} className={item}>
+              Log out
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

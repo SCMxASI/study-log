@@ -11,29 +11,33 @@
 }
 
 :root {
-  --c-chalk: #eef0f3;
-  --c-ink: #14171c;
-  --c-graphite: #5c6370;
-  --c-rule: #e3e6ea;
+  --c-chalk: #f2f5f3;
+  --c-ink: #13211d;
+  --c-graphite: #5d6b66;
+  --c-rule: #e1e8e4;
   --c-surface: #ffffff;
-  --c-you: #2b4edb;
-  --c-friend: #e0a100;
+  --c-you: #0f8a78;
+  --c-friend: #e8604c;
+}
+
+:root {
+  --c-chalk: #f5f3f8;
+  --c-ink: #1b1726;
+  --c-graphite: #675f78;
+  --c-rule: #e7e2ef;
+  --c-surface: #ffffff;
+  --c-you: #6a4de0;
+  --c-friend: #f08a4b;
 }
 
 .dark {
-  --c-chalk: #101216;
-  --c-ink: #eceef1;
-  --c-graphite: #9aa1ad;
-  --c-rule: #262a32;
-  --c-surface: #181b21;
-  --c-you: #7c97ff;
-  --c-friend: #f0b429;
-}
-
-body {
-  font-family: var(--font-sans), system-ui, sans-serif;
-  font-size: 15px;
-  line-height: 1.5;
+  --c-chalk: #110f17;
+  --c-ink: #ece9f4;
+  --c-graphite: #a29bb5;
+  --c-rule: #272233;
+  --c-surface: #181521;
+  --c-you: #9a86ff;
+  --c-friend: #ffa466;
 }
 
 @layer components {

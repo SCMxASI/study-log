@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import ThemeToggle from "./theme-toggle";
+import ProfileMenu from "./profile-menu";
+import Presence from "./presence";
+import Timer from "./timer";
 
 type Log = {
   id: string;
@@ -25,8 +27,10 @@ type Draft = {
 };
 
 const BAR_MAX = 180; // a full bar = 3 hours
+const PAGE = 5; // days per "show more"
 
 const today = () => new Date().toLocaleDateString("en-CA");
+const norm = (s: string) => s.trim().toLowerCase();
 
 const fmt = (m: number) => {
   const h = Math.floor(m / 60);
@@ -127,10 +131,13 @@ export default function Home() {
   const [showNotes, setShowNotes] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [merged, setMerged] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [who, setWho] = useState<"all" | "me" | "friend">("all");
   const [subj, setSubj] = useState("all");
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyCount, setHistoryCount] = useState(PAGE);
 
   const load = useCallback(async () => {
     const { data, error: err } = await supabase
@@ -170,6 +177,7 @@ export default function Home() {
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
+    if (!me) return;
     const mins = parseInt(minutes, 10);
     if (!subject.trim() || !title.trim() || !mins || mins < 1) {
       setError("Fill in subject, topic and minutes.");
@@ -177,18 +185,47 @@ export default function Home() {
     }
     setSaving(true);
     setError("");
-    const { error: err } = await supabase.from("study_logs").insert({
-      studied_on: date,
-      subject: subject.trim(),
-      title: title.trim(),
-      duration_min: mins,
-      notes: notes.trim() || null,
-    });
+    setMerged("");
+
+    // same person + day + subject + topic => add to the earlier entry
+    const existing = logs.find(
+      (l) =>
+        l.user_id === me.id &&
+        l.studied_on === date &&
+        norm(l.subject) === norm(subject) &&
+        norm(l.title) === norm(title)
+    );
+
+    let total = mins;
+    let err;
+    if (existing) {
+      total = Math.min(1440, existing.duration_min + mins);
+      const extra = notes.trim();
+      const res = await supabase
+        .from("study_logs")
+        .update({
+          duration_min: total,
+          notes: extra ? (existing.notes ? `${existing.notes}\n${extra}` : extra) : existing.notes,
+        })
+        .eq("id", existing.id);
+      err = res.error;
+    } else {
+      const res = await supabase.from("study_logs").insert({
+        studied_on: date,
+        subject: subject.trim(),
+        title: title.trim(),
+        duration_min: mins,
+        notes: notes.trim() || null,
+      });
+      err = res.error;
+    }
+
     setSaving(false);
     if (err) {
       setError(err.message);
       return;
     }
+    if (existing) setMerged(`Added ${fmt(mins)} to your earlier entry. Total: ${fmt(total)}.`);
     setTitle("");
     setMinutes("");
     setNotes("");
@@ -211,11 +248,6 @@ export default function Home() {
     const { error: err } = await supabase.from("study_logs").delete().eq("id", id);
     if (err) setError(err.message);
     else load();
-  }
-
-  async function logout() {
-    await supabase.auth.signOut();
-    router.replace("/login");
   }
 
   const mySubjects = useMemo(
@@ -257,26 +289,111 @@ export default function Home() {
   const theirWeek = sum(week.filter((l) => l.user_id !== me.id));
   const weekMax = Math.max(myWeek, theirWeek, 1);
 
+  const t = today();
+  const filtering = q.trim() !== "" || who !== "all" || subj !== "all";
+  const current = days.filter(([d]) => d >= t);
+  const past = days.filter(([d]) => d < t);
+
+  const renderDay = (d: string, items: Log[]) => {
+    const mine = items.filter((i) => i.user_id === me.id);
+    const theirs = items.filter((i) => i.user_id !== me.id);
+    return (
+      <section key={d} className="mt-8">
+        <div className="mb-2 flex items-baseline justify-between px-1">
+          <h2 className="font-semibold">{dayLabel(d)}</h2>
+          <div className="flex gap-4 text-sm tabular-nums text-graphite">
+            {mine.length > 0 && (
+              <span className="flex items-center gap-1.5">
+                <i className="h-2 w-2 rounded-full bg-you" />
+                You {fmt(sum(mine))}
+              </span>
+            )}
+            {theirs.length > 0 && (
+              <span className="flex items-center gap-1.5">
+                <i className="h-2 w-2 rounded-full bg-friend" />
+                {friendName} {fmt(sum(theirs))}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <ul className="card divide-y divide-rule overflow-hidden">
+          {items.map((l) => {
+            const isMine = l.user_id === me.id;
+            return (
+              <li
+                key={l.id}
+                className="group grid grid-cols-[1fr_auto] gap-x-4 px-5 py-4 hover:bg-chalk/50"
+              >
+                {editingId === l.id ? (
+                  <EditRow
+                    log={l}
+                    onSave={(v) => saveEdit(l.id, v)}
+                    onCancel={() => setEditingId(null)}
+                  />
+                ) : (
+                  <>
+                    <div>
+                      <p className="font-medium">{l.title}</p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-graphite">
+                        <span className="chip">{l.subject}</span>
+                        <span className="flex items-center gap-1.5">
+                          <i
+                            className={`h-1.5 w-1.5 rounded-full ${isMine ? "bg-you" : "bg-friend"}`}
+                          />
+                          {isMine ? "You" : l.profiles?.display_name ?? friendName}
+                        </span>
+                      </div>
+                      {l.notes && (
+                        <p className="mt-3 max-w-prose whitespace-pre-wrap text-sm leading-relaxed text-graphite">
+                          {l.notes}
+                        </p>
+                      )}
+                    </div>
+                    <div className="text-right">
+                      <p className="font-medium tabular-nums">{fmt(l.duration_min)}</p>
+                      {isMine && (
+                        <div className="-mr-2 mt-1 flex justify-end text-xs opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100">
+                          <button onClick={() => setEditingId(l.id)} className="ghost">
+                            Edit
+                          </button>
+                          <button onClick={() => remove(l.id)} className="ghost">
+                            Delete
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="col-span-2 mt-3 h-1.5 rounded-full bg-chalk">
+                      <div
+                        className={`h-full rounded-full ${isMine ? "bg-you" : "bg-friend"}`}
+                        style={{ width: `${Math.min(100, (l.duration_min / BAR_MAX) * 100)}%` }}
+                      />
+                    </div>
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    );
+  };
+
   return (
     <div className="mx-auto max-w-3xl px-5 pb-24">
       <header className="sticky top-0 z-10 -mx-5 flex items-center justify-between bg-chalk/80 px-5 py-4 backdrop-blur">
         <h1 className="text-lg font-semibold tracking-tight">Study Log</h1>
-        <div className="flex items-center gap-1 text-sm">
-          <ThemeToggle />
-          <button onClick={logout} className="ghost">
-            Log out
-          </button>
-          <span
-            title={me.email}
-            className="ml-2 grid h-8 w-8 place-items-center rounded-full bg-you text-sm font-medium text-chalk"
-          >
-            {me.email[0]?.toUpperCase()}
-          </span>
+        <div className="flex items-center gap-3">
+          <Presence name={friendName} />
+          <ProfileMenu current="feed" />
         </div>
       </header>
 
       <form onSubmit={add} className="card mt-2 p-4">
-        <p className="mb-3 font-medium">Log a session</p>
+                <div className="mb-3 flex items-center justify-between gap-3">
+          <p className="font-medium">Log a session</p>
+          <Timer onStop={(m) => setMinutes(String(m))} />
+        </div>
         <div className="grid gap-2 sm:grid-cols-[10rem_1fr_6.5rem_auto]">
           <input
             list="subjects"
@@ -336,6 +453,7 @@ export default function Home() {
             className="field mt-3"
           />
         )}
+        {merged && <p className="mt-3 text-sm text-graphite">{merged}</p>}
         {error && <p className="mt-3 text-sm text-red-700">{error}</p>}
       </form>
 
@@ -402,98 +520,54 @@ export default function Home() {
           Nothing logged yet. Add your first session above.
         </p>
       )}
-      {logs.length > 0 && days.length === 0 && (
-        <p className="card mt-6 p-10 text-center text-graphite">No entries match these filters.</p>
+
+      {filtering ? (
+        <>
+          {days.length === 0 && (
+            <p className="card mt-6 p-10 text-center text-graphite">
+              No entries match these filters.
+            </p>
+          )}
+          {days.map(([d, items]) => renderDay(d, items))}
+        </>
+      ) : (
+        <>
+          {logs.length > 0 && current.length === 0 && (
+            <p className="card mt-6 p-8 text-center text-graphite">Nothing logged today yet.</p>
+          )}
+          {current.map(([d, items]) => renderDay(d, items))}
+
+          {past.length > 0 && (
+            <section className="mt-8">
+              <button
+                onClick={() => setShowHistory((v) => !v)}
+                aria-expanded={showHistory}
+                className="card flex w-full items-center justify-between px-5 py-4 text-left"
+              >
+                <span className="font-medium">History</span>
+                <span className="text-sm text-graphite">
+                  {past.length} {past.length === 1 ? "day" : "days"}, {showHistory ? "hide" : "show"}
+                </span>
+              </button>
+
+              {showHistory && (
+                <>
+                  {past.slice(0, historyCount).map(([d, items]) => renderDay(d, items))}
+                  {historyCount < past.length && (
+                    <button
+                      onClick={() => setHistoryCount((c) => c + PAGE)}
+                      className="mt-6 w-full rounded-xl border border-rule py-2.5 text-sm text-graphite hover:bg-surface hover:text-ink"
+                    >
+                      Show {Math.min(PAGE, past.length - historyCount)} more{" "}
+                      {past.length - historyCount === 1 ? "day" : "days"}
+                    </button>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+        </>
       )}
-
-      {days.map(([d, items]) => {
-        const mine = items.filter((i) => i.user_id === me.id);
-        const theirs = items.filter((i) => i.user_id !== me.id);
-        return (
-          <section key={d} className="mt-8">
-            <div className="mb-2 flex items-baseline justify-between px-1">
-              <h2 className="font-semibold">{dayLabel(d)}</h2>
-              <div className="flex gap-4 text-sm tabular-nums text-graphite">
-                {mine.length > 0 && (
-                  <span className="flex items-center gap-1.5">
-                    <i className="h-2 w-2 rounded-full bg-you" />
-                    You {fmt(sum(mine))}
-                  </span>
-                )}
-                {theirs.length > 0 && (
-                  <span className="flex items-center gap-1.5">
-                    <i className="h-2 w-2 rounded-full bg-friend" />
-                    {friendName} {fmt(sum(theirs))}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <ul className="card divide-y divide-rule overflow-hidden">
-              {items.map((l) => {
-                const isMine = l.user_id === me.id;
-                return (
-                  <li
-                    key={l.id}
-                    className="group grid grid-cols-[1fr_auto] gap-x-4 px-5 py-4 hover:bg-chalk/50"
-                  >
-                    {editingId === l.id ? (
-                      <EditRow
-                        log={l}
-                        onSave={(v) => saveEdit(l.id, v)}
-                        onCancel={() => setEditingId(null)}
-                      />
-                    ) : (
-                      <>
-                        <div>
-                          <p className="font-medium">{l.title}</p>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-graphite">
-                            <span className="chip">{l.subject}</span>
-                            <span className="flex items-center gap-1.5">
-                              <i
-                                className={`h-1.5 w-1.5 rounded-full ${
-                                  isMine ? "bg-you" : "bg-friend"
-                                }`}
-                              />
-                              {isMine ? "You" : l.profiles?.display_name ?? friendName}
-                            </span>
-                          </div>
-                          {l.notes && (
-                            <p className="mt-3 max-w-prose whitespace-pre-wrap text-sm leading-relaxed text-graphite">
-                              {l.notes}
-                            </p>
-                          )}
-                        </div>
-                        <div className="text-right">
-                          <p className="font-medium tabular-nums">{fmt(l.duration_min)}</p>
-                          {isMine && (
-                            <div className="-mr-2 mt-1 flex justify-end text-xs opacity-0 focus-within:opacity-100 group-hover:opacity-100">
-                              <button onClick={() => setEditingId(l.id)} className="ghost">
-                                Edit
-                              </button>
-                              <button onClick={() => remove(l.id)} className="ghost">
-                                Delete
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                        <div className="col-span-2 mt-3 h-1.5 rounded-full bg-chalk">
-                          <div
-                            className={`h-full rounded-full ${isMine ? "bg-you" : "bg-friend"}`}
-                            style={{
-                              width: `${Math.min(100, (l.duration_min / BAR_MAX) * 100)}%`,
-                            }}
-                          />
-                        </div>
-                      </>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        );
-      })}
     </div>
   );
 }
